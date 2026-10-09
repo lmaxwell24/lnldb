@@ -13,7 +13,7 @@ from data.tests.util import ViewTestCase
 from django.utils import timezone
 
 from .generators import CCReportFactory, EventFactory, Event2019Factory, UserFactory, OrgFactory, CCInstanceFactory, \
-    ServiceFactory, LocationFactory, ServiceInstanceFactory
+    ServiceFactory, LocationFactory, ServiceInstanceFactory, CategoryFactory
 from .. import models, lookups, cal
 from ..templatetags import append_get, at_event_linking, gpa_scale_emoji
 
@@ -3076,3 +3076,180 @@ class LookupTests(ViewTestCase):
         # Test format_match with default user
         self.assertEqual(lookup.format_match(org), "&nbsp;<strong>Lens &amp; Lights</strong>")
         self.assertEqual(lookup_limited.format_match(org), "&nbsp;<strong>Lens &amp; Lights</strong>")
+
+
+class ServiceInheritanceViewTest(ViewTestCase):
+    def setUp(self):
+        super().setUp()
+        self.root_event = Event2019Factory(event_name="Festival Root")
+        self.child_event = Event2019Factory(event_name="Day 1 Child", parent=self.root_event)
+        self.category = CategoryFactory()
+        self.service1 = ServiceFactory(category=self.category)
+
+    def test_inherit_parent_services_view(self):
+        """Test inheriting parent services into child event."""
+        models.ServiceInstance.objects.create(event=self.root_event, service=self.service1)
+
+        perm = Permission.objects.get(codename="adjust_event_charges")
+        view_perm = Permission.objects.get(codename="view_events")
+        self.user.user_permissions.add(perm, view_perm)
+
+        url = reverse("events:inherit-parent-services", args=[self.child_event.pk])
+        res = self.client.post(url)
+        self.assertRedirects(res, reverse("events:detail", args=[self.child_event.pk]) + "#services")
+
+        child_services = [si.service for si in self.child_event.serviceinstance_set.all()]
+        self.assertIn(self.service1, child_services)
+
+
+class CrewChiefInterestViewTest(ViewTestCase):
+    def setUp(self):
+        super().setUp()
+        self.event = Event2019Factory(event_name="Interest Event")
+        self.category = CategoryFactory()
+        self.service = ServiceFactory(category=self.category)
+        self.other_user = UserFactory(username="other_crew")
+
+    def test_express_and_remove_interest(self):
+        """Test user expressing interest in CCing an event and removing it."""
+        perm = Permission.objects.get(codename="can_chief_event")
+        view_perm = Permission.objects.get(codename="view_events")
+        self.user.user_permissions.add(perm, view_perm)
+
+        url = reverse("events:express-interest", args=[self.event.pk])
+        res = self.client.post(url, {
+            "services": [self.service.pk],
+            "notes": "Available all weekend"
+        })
+        self.assertRedirects(res, reverse("events:detail", args=[self.event.pk]))
+
+        interest = models.CrewChiefInterest.objects.get(event=self.event, user=self.user)
+        self.assertEqual(interest.notes, "Available all weekend")
+        self.assertIn(self.service, interest.services.all())
+
+        # Test remove_interest (own interest)
+        remove_url = reverse("events:remove-interest", args=[self.event.pk])
+        res_rem = self.client.post(remove_url)
+        self.assertRedirects(res_rem, reverse("events:detail", args=[self.event.pk]))
+        self.assertFalse(models.CrewChiefInterest.objects.filter(event=self.event, user=self.user).exists())
+
+    def test_remove_interest_user_view(self):
+        """Test removing interest of another user as an event manager."""
+        interest = models.CrewChiefInterest.objects.create(event=self.event, user=self.other_user)
+
+        perm = Permission.objects.get(codename="edit_event_hours")
+        view_perm = Permission.objects.get(codename="view_events")
+        self.user.user_permissions.add(perm, view_perm)
+
+        url = reverse("events:remove-interest-user", args=[self.event.pk, self.other_user.pk])
+        res = self.client.post(url)
+        self.assertRedirects(res, reverse("events:detail", args=[self.event.pk]) + "#crew")
+        self.assertFalse(models.CrewChiefInterest.objects.filter(pk=interest.pk).exists())
+
+
+class ProductionPlanViewTest(ViewTestCase):
+    def setUp(self):
+        super().setUp()
+        self.event = Event2019Factory(event_name="Production Plan Event")
+        self.template = models.ProductionTemplate.objects.create(name="Standard Stage Template", is_default=True)
+        models.ProductionTemplateSection.objects.create(
+            template=self.template,
+            title="Audio Specs",
+            description="Default audio setup",
+            order=1
+        )
+
+    def test_create_and_view_production_plan(self):
+        """Test creating and viewing a production plan."""
+        perm = Permission.objects.get(codename="edit_event_text")
+        view_perm = Permission.objects.get(codename="view_events")
+        self.user.user_permissions.add(perm, view_perm)
+
+        create_url = reverse("events:create-plan", args=[self.event.pk])
+        res = self.client.post(create_url, {"template": self.template.pk})
+        self.assertRedirects(res, reverse("events:edit-plan", args=[self.event.pk]))
+
+        plan = models.EventProductionPlan.objects.get(event=self.event)
+        self.assertEqual(plan.sections.count(), 1)
+        section = plan.sections.first()
+        self.assertEqual(section.title, "Audio Specs")
+
+        view_url = reverse("events:view-plan", args=[self.event.pk])
+        res_view = self.client.get(view_url)
+        self.assertEqual(res_view.status_code, 200)
+        self.assertContains(res_view, "Audio Specs")
+
+    def test_production_plan_pdf_view(self):
+        """Test exporting production plan to PDF."""
+        plan = models.EventProductionPlan.objects.create(event=self.event, template=self.template)
+        models.EventProductionSection.objects.create(plan=plan, title="Lighting Plan", content="Spotlight setup", order=1)
+
+        perm = Permission.objects.get(codename="view_events")
+        self.user.user_permissions.add(perm)
+
+        pdf_url = reverse("events:production-plan-pdf", args=[self.event.pk])
+        res = self.client.get(pdf_url)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res["Content-Type"], "application/pdf")
+
+
+class EventImageViewTest(ViewTestCase):
+    def setUp(self):
+        super().setUp()
+        self.event = Event2019Factory(event_name="Gallery Event")
+
+    def test_upload_and_delete_image(self):
+        """Test uploading and deleting event images."""
+        perm = Permission.objects.get(codename="event_images")
+        view_perm = Permission.objects.get(codename="view_events")
+        self.user.user_permissions.add(perm, view_perm)
+
+        image_content = b"\x47\x49\x46\x38\x39\x61\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00\x21\xf9\x04\x01\x00\x00\x00\x00\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00\x3b"
+        test_file = SimpleUploadedFile("stage_diagram.gif", image_content, content_type="image/gif")
+
+        url = reverse("events:images", args=[self.event.pk])
+        post_data = {
+            "images-TOTAL_FORMS": "1",
+            "images-INITIAL_FORMS": "0",
+            "images-MIN_NUM_FORMS": "0",
+            "images-MAX_NUM_FORMS": "1000",
+            "images-0-image": test_file,
+            "images-0-caption": "Stage setup diagram",
+            "images-0-display_order": "1",
+        }
+        res = self.client.post(url, post_data)
+        self.assertRedirects(res, reverse("events:detail", args=[self.event.pk]))
+
+        image = models.EventImage.objects.get(event=self.event)
+        self.assertEqual(image.caption, "Stage setup diagram")
+
+        delete_data = {
+            "images-TOTAL_FORMS": "1",
+            "images-INITIAL_FORMS": "1",
+            "images-MIN_NUM_FORMS": "0",
+            "images-MAX_NUM_FORMS": "1000",
+            "images-0-id": str(image.pk),
+            "images-0-DELETE": "on",
+        }
+        delete_res = self.client.post(url, delete_data)
+        self.assertRedirects(delete_res, reverse("events:detail", args=[self.event.pk]))
+        self.assertFalse(models.EventImage.objects.filter(pk=image.pk).exists())
+
+
+class EventPipelineViewTest(ViewTestCase):
+    def setUp(self):
+        super().setUp()
+        self.event1 = Event2019Factory(event_name="Pipeline Event A", approved=False)
+        self.event2 = Event2019Factory(event_name="Pipeline Event B", approved=True, datetime_setup_complete=timezone.now())
+
+    def test_pipeline_view(self):
+        """Test prospective event pipeline dashboard view."""
+        perm = Permission.objects.get(codename="view_events")
+        self.user.user_permissions.add(perm)
+
+        url = reverse("events:pipeline")
+        res = self.client.get(url)
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "Pipeline Event A")
+        self.assertContains(res, "Pipeline Event B")
+

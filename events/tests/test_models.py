@@ -324,3 +324,84 @@ class Event2019PropertyTests(TestCase):
         self.assertEqual(self.event.rentals_total, Decimal("287"))
 
         self.assertEqual(self.event.cost_total, Decimal("287"))
+
+
+class BaseEventOptionalFieldsAndValidationTest(TestCase):
+    def test_optional_datetimes_and_location(self):
+        """Verify that BaseEvent can be created without location or datetimes."""
+        event = models.Event2019.objects.create(
+            event_name="Prospective Event Without Dates",
+            submitted_by=Event2019Factory.create().submitted_by,
+            submitted_ip="127.0.0.1"
+        )
+        self.assertIsNone(event.location)
+        self.assertIsNone(event.datetime_setup_complete)
+        self.assertIsNone(event.datetime_start)
+        self.assertIsNone(event.datetime_end)
+
+        # Check properties when dates/location are None
+        self.assertEqual(event.cal_location(), "TBD")
+        self.assertEqual(event.datetime_nice, "TBD")
+        self.assertFalse(event.over)
+        self.assertFalse(event.late)
+        self.assertTrue(event.reports_editable)
+
+    def test_clean_validation_for_confirmed_events(self):
+        """Verify clean() raises ValidationError if confirmed event lacks location or datetimes."""
+        from django.core.exceptions import ValidationError
+        from django.utils import timezone
+        from datetime import timedelta
+        from .generators import LocationFactory
+
+        event = models.Event2019(
+            event_name="Unconfirmed Event",
+            submitted_by=Event2019Factory.create().submitted_by,
+            submitted_ip="127.0.0.1",
+            approved=False
+        )
+        # Should pass clean when unconfirmed
+        event.clean()
+
+        # Mark as confirmed without dates/location
+        event.approved = True
+        event.event_status = "Confirmed"
+        with self.assertRaises(ValidationError) as cm:
+            event.clean()
+        
+        errors = cm.exception.message_dict
+        self.assertIn("location", errors)
+        self.assertIn("datetime_setup_complete", errors)
+        self.assertIn("datetime_start", errors)
+        self.assertIn("datetime_end", errors)
+
+        # Fix fields and ensure clean passes
+        event.location = LocationFactory()
+        now = timezone.now()
+        event.datetime_setup_complete = now
+        event.datetime_start = now + timedelta(hours=1)
+        event.datetime_end = now + timedelta(hours=3)
+        event.clean()  # should not raise
+
+
+class EventHierarchyModelTest(TestCase):
+    def setUp(self):
+        self.root_event = Event2019Factory(event_name="Festival Root")
+        self.child_event = Event2019Factory(event_name="Day 1 Child", parent=self.root_event)
+        self.grandchild_event = Event2019Factory(event_name="Stage A Grandchild", parent=self.child_event)
+
+    def test_hierarchy_properties(self):
+        """Test depth, root_event, all_descendants, is_leaf, and breadcrumbs."""
+        self.assertEqual(self.root_event.depth, 0)
+        self.assertEqual(self.child_event.depth, 1)
+        self.assertEqual(self.grandchild_event.depth, 2)
+
+        self.assertEqual(self.grandchild_event.root_event, self.root_event)
+        self.assertIn(self.child_event, self.root_event.all_descendants)
+        self.assertIn(self.grandchild_event, self.root_event.all_descendants)
+
+        self.assertFalse(self.root_event.is_leaf)
+        self.assertTrue(self.grandchild_event.is_leaf)
+
+        crumbs = self.grandchild_event.breadcrumbs
+        self.assertEqual(crumbs, [self.root_event, self.child_event, self.grandchild_event])
+
