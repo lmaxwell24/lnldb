@@ -36,10 +36,19 @@
                     {% else %}
                         <a class="btn btn-default btn-lg" href="{% url 'events:create-plan' event.id %}">Create Plan</a>
                     {% endif %}
-                    <a class="btn btn-warning btn-lg" href="{% url 'events:express-interest' event.id %}">
-                        <span class="glyphicon glyphicon-hand-up"></span> CC Interest
-                    </a>
+                    {% permission request.user has 'events.can_chief_event' %}
+                        {% if user_interest %}
+                            <a class="btn btn-success btn-lg" href="{% url 'events:express-interest' event.id %}">
+                                <span class="glyphicon glyphicon-check"></span> Interest Registered
+                            </a>
+                        {% else %}
+                            <a class="btn btn-warning btn-lg" href="{% url 'events:express-interest' event.id %}">
+                                <span class="glyphicon glyphicon-hand-up"></span> CC Interest
+                            </a>
+                        {% endif %}
+                    {% endpermission %}
                 {% endif %}
+
                 {% permission request.user has 'events.add_raw_event' %}
                     <a class="btn btn-success btn-lg"
                        href="{% url "events:duplicate" event.id %}">Duplicate</a>
@@ -618,15 +627,48 @@
                     
                 </div>
                 <div id="crew" class="tab-pane">
+                    {% if user_interest %}
+                    <div class="alert alert-success clearfix" style="margin-bottom: 20px;">
+                        <div class="pull-left" style="padding-top: 5px;">
+                            <span class="glyphicon glyphicon-check" style="font-size: 1.2em; margin-right: 6px;"></span>
+                            <strong>You have expressed interest in crew chiefing this event!</strong>
+                            {% if user_interest.services.exists %}
+                                <span class="text-muted">(Services: {% for s in user_interest.services.all %}{{ s }}{% if not forloop.last %}, {% endif %}{% endfor %})</span>
+                            {% else %}
+                                <span class="text-muted">(Category: Any)</span>
+                            {% endif %}
+                        </div>
+                        <div class="pull-right">
+                            <a href="{% url 'events:express-interest' event.id %}" class="btn btn-sm btn-primary">Update My Interest</a>
+                            <form method="post" action="{% url 'events:remove-interest' event.id %}" style="display: inline-block;">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-danger" onclick="return confirm('Remove your interest in crew chiefing this event?');">Remove My Interest</button>
+                            </form>
+                        </div>
+                    </div>
+                    {% endif %}
+
                     {% if not event.closed %}
                         {% permission request.user has 'events.edit_event_hours' of event %}
                             <a class="btn btn-lg btn-info pull-right" href="{% url "events:chiefs" event.id %}" style="margin-left: 8px;">Modify Crew Chiefs</a>
                         {% endpermission %}
-                        <a class="btn btn-lg btn-warning pull-right" href="{% url "events:express-interest" event.id %}">
-                            <span class="glyphicon glyphicon-hand-up"></span> Express Interest
-                        </a>
+                        {% permission request.user has 'events.can_chief_event' %}
+                            {% if not event.closed and not event.cancelled %}
+                                {% if user_interest %}
+                                    <a class="btn btn-lg btn-success pull-right" href="{% url "events:express-interest" event.id %}">
+                                        <span class="glyphicon glyphicon-check"></span> Update My Interest
+                                    </a>
+                                {% else %}
+                                    <a class="btn btn-lg btn-warning pull-right" href="{% url "events:express-interest" event.id %}">
+                                        <span class="glyphicon glyphicon-hand-up"></span> Express Interest
+                                    </a>
+                                {% endif %}
+                            {% endif %}
+                        {% endpermission %}
                     {% endif %}
+
                     <h2> Crew Chief(s) </h2>
+
                     <table class="table">
                         <tr>
                             <th>Name</th>
@@ -654,6 +696,8 @@
                         {% endfor %}
                     </table>
 
+                    {% permission request.user has 'events.edit_event_hours' of event or request.user has 'events.approve_event' %}
+
                     <hr />
                     <h3>Interested Crew Chiefs <small>Members looking to chief this event</small></h3>
                     <table class="table table-striped">
@@ -676,7 +720,7 @@
                                 </td>
                                 <td>
                                     {% for svc in interest.services.all %}
-                                        <span class="label label-info">{{ svc.name }}</span>
+                                        <span class="label label-info">{{ svc }}</span>
                                     {% empty %}
                                         <span class="label label-default">Any Category</span>
                                     {% endfor %}
@@ -700,6 +744,8 @@
                             {% endfor %}
                         </tbody>
                     </table>
+                    {% endpermission %}
+
 
                     {% if event.max_crew %}
                     <h3 class="h5">Maximum Crew Limit: {{ event.max_crew }}</h3>

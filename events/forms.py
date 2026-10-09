@@ -74,24 +74,22 @@ PROJ_CHOICES = (
 
 # gets a set of services from a given event
 def get_qs_from_event(event):
+    qs = Service.objects.none()
     if isinstance(event, Event):
-        if event.lighting:
-            lighting_id = event.lighting.id
-        else:
-            lighting_id = None
-        if event.sound:
-            sound_id = event.sound.id
-        else:
-            sound_id = None
-        if event.projection:
-            proj_id = event.projection.id
-        else:
-            proj_id = None
-
-        return Service.objects.filter(Q(id__in=[lighting_id]) | Q(id__in=[sound_id]) | Q(id__in=[proj_id]) | Q(
+        lighting_id = event.lighting.id if event.lighting else None
+        sound_id = event.sound.id if event.sound else None
+        proj_id = event.projection.id if event.projection else None
+        qs = Service.objects.filter(Q(id__in=[lighting_id, sound_id, proj_id]) | Q(
             id__in=[i.id for i in event.otherservices.all()]))
     elif isinstance(event, Event2019):
-        return Service.objects.filter(pk__in=event.serviceinstance_set.values_list('service', flat=True))
+        qs = Service.objects.filter(pk__in=event.serviceinstance_set.values_list('service', flat=True))
+
+    if not qs.exists():
+        qs = Service.objects.filter(enabled_event2019=True)
+        if not qs.exists():
+            qs = Service.objects.all()
+    return qs
+
 
 
 class CustomAutoCompleteSelectMultipleField(AutoCompleteSelectMultipleField):

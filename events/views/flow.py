@@ -1003,7 +1003,10 @@ def viewevent(request, id):
     send_survey_if_necessary(event)
 
     context['event'] = event
+    if request.user.is_authenticated:
+        context['user_interest'] = event.cc_interests.filter(user=request.user).first()
     # do not use .get_unique() because it does not follow relations
+
     context['history'] = Version.objects.get_for_object(event)
     if isinstance(event, Event2019):
         context['crew_count'] = event.crew_attendance.filter(active=True).values('user').count()
