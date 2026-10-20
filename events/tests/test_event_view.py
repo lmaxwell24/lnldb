@@ -3076,3 +3076,50 @@ class LookupTests(ViewTestCase):
         # Test format_match with default user
         self.assertEqual(lookup.format_match(org), "&nbsp;<strong>Lens &amp; Lights</strong>")
         self.assertEqual(lookup_limited.format_match(org), "&nbsp;<strong>Lens &amp; Lights</strong>")
+
+
+
+class ProductionPlanViewTest(ViewTestCase):
+    def setUp(self):
+        super().setUp()
+        self.event = Event2019Factory(event_name="Production Plan Event")
+        self.template = models.ProductionTemplate.objects.create(name="Standard Stage Template", is_default=True)
+        models.ProductionTemplateSection.objects.create(
+            template=self.template,
+            title="Audio Specs",
+            description="Default audio setup",
+            order=1
+        )
+
+    def test_create_and_view_production_plan(self):
+        """Test creating and viewing a production plan."""
+        perm = Permission.objects.get(codename="edit_event_text")
+        view_perm = Permission.objects.get(codename="view_events")
+        self.user.user_permissions.add(perm, view_perm)
+
+        create_url = reverse("events:create-plan", args=[self.event.pk])
+        res = self.client.post(create_url, {"template": self.template.pk})
+        self.assertRedirects(res, reverse("events:edit-plan", args=[self.event.pk]))
+
+        plan = models.EventProductionPlan.objects.get(event=self.event)
+        self.assertEqual(plan.sections.count(), 1)
+        section = plan.sections.first()
+        self.assertEqual(section.title, "Audio Specs")
+
+        view_url = reverse("events:view-plan", args=[self.event.pk])
+        res_view = self.client.get(view_url)
+        self.assertEqual(res_view.status_code, 200)
+        self.assertContains(res_view, "Audio Specs")
+
+    def test_production_plan_pdf_view(self):
+        """Test exporting production plan to PDF."""
+        plan = models.EventProductionPlan.objects.create(event=self.event, template=self.template)
+        models.EventProductionSection.objects.create(plan=plan, title="Lighting Plan", content="Spotlight setup", order=1)
+
+        perm = Permission.objects.get(codename="view_events")
+        self.user.user_permissions.add(perm)
+
+        pdf_url = reverse("events:production-plan-pdf", args=[self.event.pk])
+        res = self.client.get(pdf_url)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res["Content-Type"], "application/pdf")

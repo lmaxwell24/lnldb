@@ -26,7 +26,8 @@ from events.models import (BaseEvent, Billing, MultiBilling, BillingEmail, Multi
                            Category, CCReport, Event, Event2019, EventAttachment, EventCCInstance, Extra,
                            ExtraInstance, Hours, Lighting, Location, Organization, OrganizationTransfer,
                            OrgBillingVerificationEvent, Workshop, WorkshopDate, Projection, Service, ServiceInstance,
-                           Sound, PostEventSurvey, OfficeHour, Fee, Discount, EventOccurrence, Pricelist)
+                           Sound, PostEventSurvey, OfficeHour, Fee, Discount, EventOccurrence, Pricelist,
+                           ProductionTemplate, ProductionTemplateSection, EventProductionPlan, EventProductionSection)
 from events.widgets import ValueSelectField
 from helpers.form_text import markdown_at_msgs
 from helpers.util import curry_class
@@ -2012,3 +2013,56 @@ Note: Any riders or documentation provided to you from the artist/performer whic
 determine the technical needs of your event may be attached to this request once it is submitted by
 going to your LNL account and selecting "Previous Workorders".
 """
+
+
+
+class ProductionTemplateForm(forms.ModelForm):
+    """Form for creating/editing production planning templates"""
+    class Meta:
+        model = ProductionTemplate
+        fields = ['name', 'description', 'is_default']
+        widgets = {
+            'description': forms.Textarea(attrs={'rows': 3}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.helper = FormHelper()
+        self.helper.form_method = 'post'
+        self.helper.add_input(Submit('submit', 'Save Template', css_class='btn btn-primary btn-lg'))
+
+
+class ProductionTemplateSectionForm(forms.ModelForm):
+    """Form for sections within a production template"""
+    class Meta:
+        model = ProductionTemplateSection
+        fields = ['title', 'description', 'order', 'is_required']
+        widgets = {
+            'description': forms.Textarea(attrs={'rows': 4}),
+        }
+
+
+class EventProductionSectionForm(forms.ModelForm):
+    """Form for filling in a production plan section"""
+    class Meta:
+        model = EventProductionSection
+        fields = ['title', 'content', 'order', 'completed']
+        widgets = {
+            'content': forms.Textarea(attrs={'rows': 6}),
+        }
+
+
+class CreateProductionPlanForm(forms.Form):
+    """Form to select a template when creating a production plan"""
+    template = forms.ModelChoiceField(
+        queryset=ProductionTemplate.objects.all(),
+        required=False,
+        empty_label="Start from scratch (no template)",
+        help_text="Optionally select a template to pre-fill sections"
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.helper = FormHelper()
+        self.helper.form_method = 'post'
+        self.helper.add_input(Submit('submit', 'Create Production Plan', css_class='btn btn-success btn-lg'))

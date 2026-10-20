@@ -88,6 +88,12 @@ urlpatterns = [
     re_path(r'^oneoff/(?P<id>[0-9a-f]+)/$', flow_views.oneoff, name="oneoffs"),
     re_path(r'^rentals/(?P<id>[0-9a-f]+)/$', flow_views.rentals, name="rentals"),
     re_path(r'^occurrences/(?P<id>[0-9a-f]+)/$', flow_views.occurrences, name="occurrences"),
+
+    # Production Plans
+    re_path(r'^plan/(?P<id>[0-9a-f]+)/create/$', flow_views.create_production_plan, name="create-plan"),
+    re_path(r'^plan/(?P<id>[0-9a-f]+)/edit/$', flow_views.edit_production_plan, name="edit-plan"),
+    re_path(r'^plan/(?P<id>[0-9a-f]+)/view/$', flow_views.view_production_plan, name="view-plan"),
+    re_path(r'^plan/(?P<id>[0-9a-f]+)/pdf/$', pdf_views.generate_production_plan_pdf, name="production-plan-pdf"),
     re_path(r'^enter-worktag/(?P<pk>[0-9a-f]+)/$', flow_views.WorkdayEntry.as_view(), name="worktag-form"),
     re_path(r'^workday-entered/(?P<id>[0-9a-f]+)/$', flow_views.mark_entered_into_workday, name="workday-entered"),
 

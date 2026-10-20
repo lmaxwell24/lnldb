@@ -1800,3 +1800,67 @@ class CrewAttendanceRecord(models.Model):
 
     def __str__(self):
         return self.user.name + " - " + self.event.event_name
+
+
+class ProductionTemplate(models.Model):
+    """Reusable template for event production planning"""
+    name = models.CharField(max_length=128)
+    description = models.TextField(null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='production_templates')
+    created_on = models.DateTimeField(auto_now_add=True)
+    is_default = models.BooleanField(default=False, help_text="Use this template by default when creating production plans")
+
+    class Meta:
+        ordering = ('-is_default', 'name')
+        permissions = (
+            ('manage_templates', 'Create and edit production templates'),
+        )
+
+    def __str__(self):
+        return self.name
+
+
+class ProductionTemplateSection(models.Model):
+    """A section within a production template with default content"""
+    template = models.ForeignKey(ProductionTemplate, on_delete=models.CASCADE, related_name='sections')
+    title = models.CharField(max_length=128)
+    description = models.TextField(null=True, blank=True,
+                                   help_text="Default content/instructions for this section")
+    order = models.PositiveIntegerField(default=0)
+    is_required = models.BooleanField(default=False, help_text="Whether crew chiefs must fill this section out")
+
+    class Meta:
+        ordering = ('order',)
+
+    def __str__(self):
+        return f'{self.template.name}: {self.title}'
+
+
+class EventProductionPlan(models.Model):
+    """An event's production plan, optionally based on a template"""
+    event = models.OneToOneField(BaseEvent, on_delete=models.CASCADE, related_name='production_plan')
+    template = models.ForeignKey(ProductionTemplate, on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name='plans')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='production_plans')
+    created_on = models.DateTimeField(auto_now_add=True)
+    updated_on = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'Production Plan for {self.event}'
+
+
+class EventProductionSection(models.Model):
+    """A filled-in section of an event's production plan"""
+    plan = models.ForeignKey(EventProductionPlan, on_delete=models.CASCADE, related_name='sections')
+    title = models.CharField(max_length=128)
+    content = models.TextField(null=True, blank=True)
+    order = models.PositiveIntegerField(default=0)
+    completed = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ('order',)
+
+    def __str__(self):
+        return f'{self.plan.event}: {self.title}'
